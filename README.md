@@ -4,7 +4,7 @@ Este repositório contém a implementação e os materiais computacionais desenv
 
 O trabalho investiga experimentalmente a execução do modelo **SepConv (Separable Convolution)** para **Interpolação de Quadros de Vídeo (VFI — Video Frame Interpolation)**, com foco na análise de **latência de execução, desempenho computacional e utilização de memória de vídeo (VRAM)**.
 
-A implementação proposta utiliza **C++17, CUDA e ONNX Runtime**, buscando avaliar o comportamento da inferência em uma GPU de consumo com capacidade limitada de memória.
+A implementação desenvolvida utiliza **C++17, CUDA e ONNX Runtime**, buscando avaliar o comportamento da inferência em uma GPU de consumo com capacidade limitada de memória.
 
 ---
 
@@ -14,7 +14,7 @@ A interpolação de quadros de vídeo consiste na síntese de quadros intermedi�
 
 Neste trabalho, é investigada a abordagem de **Convoluções Adaptativas Separáveis (SepConv)** proposta por Niklaus, Mai e Wang.
 
-Diferentemente de abordagens baseadas diretamente em fluxo óptico denso, a SepConv trata a síntese do quadro intermediário como um processo de filtragem local adaptativa. Os kernels bidimensionais utilizados na filtragem podem ser decompostos em filtros unidimensionais, reduzindo o número de operações necessárias para a aplicação da convolução.
+Diferentemente de abordagens baseadas diretamente em fluxo óptico denso, a SepConv trata a síntese do quadro intermediário como um processo de filtragem local adaptativa. Cada filtro bidimensional é representado por dois filtros unidimensionais, o que reduz de N² para 2N os coeficientes que a rede estima e mantém na memória por pixel (de 2.601 para 102, com N = 51). Como cada pixel tem o seu próprio par de filtros, a síntese continua combinando N² amostras por pixel: o ganho da separabilidade é de memória, e não de operações.
 
 O objetivo desta pesquisa não é realizar treinamento ou desenvolver um novo modelo de aprendizado de máquina. O foco está na **implementação e análise experimental da etapa de inferência**.
 
@@ -139,7 +139,7 @@ O quadro gerado é transferido para a memória principal e posteriormente utiliz
 
 ## 💻 Ambiente Experimental
 
-Os experimentos são realizados em uma GPU NVIDIA de consumo com **8 GB de VRAM**.
+Os experimentos foram realizados em uma GPU NVIDIA de consumo com **8 GB de VRAM**.
 
 ### Hardware utilizado
 
@@ -148,7 +148,18 @@ Os experimentos são realizados em uma GPU NVIDIA de consumo com **8 GB de VRAM*
 
 O foco em uma GPU com 8 GB está relacionado ao escopo definido no TCC, que investiga o comportamento da inferência em um cenário de hardware comercial com capacidade de memória limitada.
 
-> As especificações completas do ambiente experimental, incluindo versões de software e configurações utilizadas em cada experimento, serão registradas junto aos resultados obtidos.
+| Componente | Versão |
+| --- | --- |
+| GPU | NVIDIA GeForce RTX 4060 Ti, 8 GB (8.188 MiB), compute capability 8.9 |
+| CPU e memória | Intel Core i5-12400F, 16 GB |
+| Sistema | Windows 11 Home; driver NVIDIA 610.47 na primeira bateria e 610.88 nas demais |
+| Motor C++ | C++17, CUDA Toolkit 13.3, MSVC (Visual Studio 2022), CMake 4.4 |
+| Inferência | ONNX Runtime 1.23.2 (GPU) com CUDA Execution Provider |
+| Vídeo | OpenCV 4.13 |
+| Baseline | Python 3.10.11, PyTorch 2.11 (CUDA 12.8) |
+| Métricas | scikit-image 0.25 (PSNR e SSIM), FFmpeg 9.0 com libvmaf (VMAF) |
+
+As condições da GPU no início de cada bateria (memória ocupada, temperatura e clock) ficam registradas no `ambiente.txt` de cada pasta de resultados.
 
 ---
 
@@ -180,7 +191,19 @@ O modelo original disponibiliza, entre outros arquivos, os pesos utilizados na r
 network-paper.pytorch
 ```
 
-A exportação é feita por `implementacao/exportacao_onnx/export_onnx.py`, que gera `modelos/sepconv_paper.onnx` (+ `.onnx.data`). O script `validar_onnx.py`, na mesma pasta, compara as saídas do ONNX com as do PyTorch em várias resoluções.
+A exportação é feita por `implementacao/exportacao_onnx/export_onnx.py`, que gera `modelos/sepconv_paper.onnx` (+ `.onnx.data`). O script `validar_onnx.py`, na mesma pasta, compara as saídas do ONNX com as do PyTorch, com TF32 desligado nos dois lados e entradas aleatórias de semente fixa, e grava o resultado em `resultados/validacao_onnx/validacao_onnx.csv`:
+
+| Resolução | Erro absoluto máximo | Maior valor dos filtros | Erro relativo |
+| --- | --- | --- | --- |
+| 448 × 256 | 1,7 × 10⁻³ | 3,25 × 10³ | 5,3 × 10⁻⁷ |
+| 960 × 540 | 1,0 × 10⁻² | 3,57 × 10³ | 2,8 × 10⁻⁶ |
+| 1280 × 720 | 7,4 × 10⁻³ | 4,13 × 10³ | 1,8 × 10⁻⁶ |
+| 1920 × 1080 | 7,8 × 10⁻³ | 4,29 × 10³ | 1,8 × 10⁻⁶ |
+| 1920 × 1088 | 9,5 × 10⁻³ | 4,34 × 10³ | 2,2 × 10⁻⁶ |
+| 2560 × 1440 | 8,4 × 10⁻³ | 4,68 × 10³ | 1,8 × 10⁻⁶ |
+| 3840 × 2160 | não validado | | |
+
+Os erros relativos, da ordem de 10⁻⁶, correspondem ao arredondamento do FP32. A tabela do TCC traz uma execução anterior, sem semente fixa, com valores da mesma ordem. Em 2160p, a rede em PyTorch com o quadro inteiro não cabe nos 8 GB da GPU (falta de memória ao alocar os filtros), e o ONNX Runtime com o quadro inteiro também falha nessa resolução, como mostra a primeira bateria; por isso, a comparação direta dos filtros não é possível no hardware do trabalho. Nessa resolução, a equivalência foi verificada pelo resultado final: com o processamento em blocos, os quadros sintetizados pelo motor têm o mesmo PSNR, SSIM e VMAF que os da implementação original.
 
 > O `Decode` original recorta tensores com um `if` em Python dependente do tamanho da imagem. No export esse recorte ficava fixo, e o ONNX só funcionava em 1080×1920. O `export_onnx.py` substitui o recorte por um *slice* equivalente, válido para qualquer resolução. A versão antiga está em `modelos/onnx_antigo_so_1080p/`.
 
@@ -202,7 +225,14 @@ Para compilar e executar o projeto, são necessários:
 
 ### Versões
 
-As versões específicas utilizadas nos experimentos devem ser consultadas na configuração do ambiente e registradas para garantir a reprodutibilidade dos experimentos.
+As versões usadas nos experimentos estão na tabela da seção **Ambiente Experimental**. As dependências Python dos scripts de `implementacao/` estão fixadas em `implementacao/requirements.txt`:
+
+```powershell
+python -m venv venv
+venv\Scripts\python.exe -m pip install -r implementacao\requirements.txt
+```
+
+O `original/requirements.txt` é o do repositório de Niklaus e foi mantido sem alterações.
 
 ---
 
@@ -239,6 +269,8 @@ Opções do CUDA Execution Provider podem ser repassadas com `--ort-option chave
 
 Processamento em blocos (v2): `--bloco 512 --margem 96`, com o modelo `modelos\sepconv_blocos.onnx` (gerado por `export_onnx.py --blocos`). A margem de 96 px foi definida pelo estudo em `implementacao\tiling\estudo_margem.py`. Com `--bloco 0` (padrão), o motor processa o quadro inteiro, como na v1.
 
+Alocador e meia precisão (v3): o motor usa por padrão o padrão de memória do ONNX Runtime desligado e a arena em potências de dois (`arena_extend_strategy=kNextPowerOfTwo`), configuração escolhida pelo estudo em `implementacao\alocador\estudo_alocador.py`. Para meia precisão, basta usar os modelos `modelos\sepconv_paper_fp16.onnx` ou `modelos\sepconv_blocos_fp16.onnx`, gerados por `implementacao\fp16\converter_fp16.py`; o motor identifica a precisão pela saída do modelo.
+
 Baseline em Python e comparação de qualidade:
 
 ```powershell
@@ -257,6 +289,7 @@ venv\Scripts\python.exe implementacao\avaliacao\comparar_imagens.py resultados\v
 3. Os resultados ficam em `resultados/testes_gta/<data_hora>/`: `desempenho.csv`, `qualidade.csv` (PSNR, SSIM e VMAF apenas dos quadros sintetizados), `quadros/` (métricas por quadro), `resumo.md`, `log.txt` e os vídeos em `saidas/`.
 4. Os gráficos (PDF + PNG) e a tabela LaTeX são gerados automaticamente em `graficos/`. Para refazê-los:
    `venv/Scripts/python.exe implementacao/avaliacao/gerar_graficos.py resultados/testes_gta/<data_hora>`
+5. A bateria com as quatro combinações de implementação e precisão (Python e C++, FP32 e FP16) é executada por `./implementacao/avaliacao/executar_testes_python_fp16.ps1`, e a fidelidade no Middlebury e no Vimeo-90K por `implementacao/avaliacao/avaliar_conjuntos.py`.
 
 > O VMAF exige o FFmpeg com `libvmaf` no PATH.
 
@@ -287,12 +320,13 @@ O monitoramento é realizado utilizando a **NVIDIA Management Library (NVML)**.
 
 ### Qualidade da interpolação
 
-A qualidade dos quadros produzidos pode ser avaliada utilizando métricas objetivas como:
+A qualidade dos quadros sintetizados foi avaliada em relação aos quadros reais por:
 
 * **PSNR (Peak Signal-to-Noise Ratio)**;
-* **SSIM (Structural Similarity Index)**.
+* **SSIM (Structural Similarity Index)**;
+* **VMAF (Video Multimethod Assessment Fusion)**, no vídeo de teste.
 
-Também pode ser realizada análise visual dos resultados para identificação de artefatos, como:
+A análise visual dos resultados foi usada para identificar artefatos, como:
 
 * *ghosting*;
 * desfoque;
@@ -303,7 +337,7 @@ Também pode ser realizada análise visual dos resultados para identificação d
 
 ## 🧪 Comparação Experimental
 
-A implementação desenvolvida neste repositório será utilizada para comparação com a implementação original do modelo.
+A implementação desenvolvida neste repositório foi comparada com a implementação original do modelo.
 
 A comparação considera principalmente:
 
@@ -331,7 +365,7 @@ A comparação considera principalmente:
               PSNR / SSIM
 ```
 
-Os resultados quantitativos serão apresentados após a realização dos experimentos definidos na metodologia do TCC.
+Os resultados quantitativos estão na seção **Resultados**, abaixo, e no texto do TCC.
 
 ---
 
@@ -347,17 +381,27 @@ Os resultados quantitativos serão apresentados após a realização dos experim
 │   └── middlebury/            Benchmark Middlebury (com ground truth)
 ├── implementacao/             Implementação deste TCC
 │   ├── motor_cpp/             Motor C++/CUDA (CMake, src/, include/)
+│   ├── requirements.txt       Dependências Python com versões fixas
 │   ├── exportacao_onnx/       Exportação PyTorch → ONNX e validação
-│   ├── avaliacao/             Baseline Python e métricas (PSNR/SSIM)
+│   ├── tiling/                Estudo da margem do processamento em blocos (v2)
+│   ├── alocador/              Estudo das opções do alocador do ONNX Runtime (v3)
+│   ├── fp16/                  Conversão dos modelos para meia precisão (v3)
+│   ├── avaliacao/             Baterias de testes, baseline Python e métricas
+│   ├── figuras/               Figuras dos fundamentos teóricos do texto
 │   └── utilitarios_video/     Scripts de preparo e montagem de vídeos
 ├── modelos/                   Pesos .pytorch e modelos .onnx
 ├── dados/
 │   └── videos/                Vídeos de entrada (GTA VI, Lucia, car-turn)
 ├── resultados/                Saídas geradas
-│   ├── videos/                Vídeos interpolados e comparações
+│   ├── testes_gta/            Baterias de desempenho e fidelidade (v1, v2 e v3)
+│   ├── testes_python_fp16/    Bateria das quatro combinações de implementação e precisão
+│   ├── alocador/              Estudo do alocador
+│   ├── tiling/                Estudo da margem
+│   ├── conjuntos/             Middlebury e Vimeo-90K
+│   ├── validacao_onnx/        Comparação das saídas ONNX × PyTorch por resolução
+│   ├── validacao_cpp/         Saídas C++ × Python usadas na validação
 │   ├── quadros_gta_838_957/   Quadros extraídos para análise
-│   ├── figuras_tcc/           Imagens usadas no texto do TCC
-│   └── validacao_cpp/         Saídas C++ × Python usadas na validação
+│   └── figuras_tcc/           Imagens usadas no texto do TCC
 ├── tcc/                       Aviso: o texto fica em github.com/pedroooheg/video-frame-interpolation
 └── venv/                      Ambiente Python (não versionado)
 ```
@@ -368,17 +412,35 @@ Os resultados quantitativos serão apresentados após a realização dos experim
 
 ## 📈 Resultados
 
-Os resultados experimentais serão adicionados ao repositório após a conclusão da etapa de implementação e execução dos testes.
+Tempo médio por quadro interpolado e consumo de VRAM na terceira bateria, em que todas as condições foram medidas nas mesmas circunstâncias (interpolação 2×, trecho de 61 quadros do trailer do GTA VI):
 
-Entre os resultados previstos estão:
+| Resolução | Original (PyTorch, FP32) | Motor FP16, quadro inteiro | Motor FP16, blocos de 1024 |
+| --- | --- | --- | --- |
+| 720p | 175,3 ms · 2.149 MiB | **80,8 ms · 1.554 MiB** | 164,7 ms · 1.568 MiB |
+| 1080p | 406,3 ms · 4.582 MiB | **183,0 ms · 3.049 MiB** | 401,0 ms · 2.855 MiB |
+| 1440p | 1.345,8 ms · 7.204 MiB\* | **329,0 ms · 4.800 MiB** | 570,3 ms · 2.915 MiB |
+| 2160p | 66.594,4 ms · 7.357 MiB\* | 9.502,7 ms · 7.370 MiB\* | **1.187,7 ms · 3.061 MiB** |
 
-* comparação de latência;
-* comparação de FPS;
-* utilização de VRAM;
-* análise de qualidade dos quadros;
-* comparação visual entre os resultados.
+\* VRAM saturada: o excedente vai para a memória principal, e o tempo dispara. A VRAM é o consumo atribuído à implementação (pico menos a ocupação da GPU antes da execução).
 
-Esta seção será atualizada conforme os experimentos forem concluídos.
+* Em 1080p, o motor em FP16 levou 183,0 ms contra 406,3 ms da original (−55%), com 67% da sua VRAM, e atendeu aos três critérios da hipótese em 720p e 1080p.
+* A primeira versão do motor (FP32, quadro inteiro) foi cerca de 24% mais rápida, mas consumiu cerca de 45% mais VRAM (6.648 MiB contra 4.585 MiB em 1080p).
+* A fidelidade foi a mesma nas duas implementações: em 1080p, 34,10 dB de PSNR, SSIM de 0,9538 e VMAF de 77,4; no Middlebury, 37,22 dB; e em 200 trios do Vimeo-90K, 34,46 dB.
+
+Os dados de cada tabela e figura do TCC estão nas pastas abaixo:
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `resultados/testes_gta/2026-10-12_18-41/` | Primeira versão do motor (FP32, quadro inteiro) |
+| `resultados/testes_gta/2026-11-01_20-15/` | Segunda versão (blocos de 1024, 512 e 256) |
+| `resultados/testes_gta/2026-11-01_22-09/` | Terceira versão (alocador ajustado e FP16) |
+| `resultados/testes_python_fp16/2026-11-05_21-09/` | Quatro combinações de implementação e precisão |
+| `resultados/alocador/estudo_alocador.csv` | Opções do alocador do ONNX Runtime |
+| `resultados/tiling/estudo_margem.csv` | Escolha da margem dos blocos |
+| `resultados/conjuntos/2026-11-01_22-37/` | Middlebury e Vimeo-90K |
+| `resultados/validacao_onnx/validacao_onnx.csv` | Validação da exportação ONNX |
+
+Em cada bateria, `desempenho.csv` traz o tempo e a VRAM, `qualidade.csv` as métricas de fidelidade, `ambiente.txt` as condições da GPU no início e `log.txt` a saída da execução.
 
 ---
 
@@ -401,7 +463,7 @@ https://github.com/sniklaus/revisiting-sepconv
 **Instituição:** Centro Universitário Senac — Campus Santo Amaro
 **Curso:** Bacharelado em Ciência da Computação
 **Autor:** Pedro Henrique Gomes
-**Orientador:** Prof. Afonso Brandão
+**Orientador:** Prof. Afonso César Lelis Brandão
 **Ano:** 2026
 
 ### Título do TCC
@@ -412,8 +474,8 @@ https://github.com/sniklaus/revisiting-sepconv
 
 ## ⚠️ Status
 
-Este repositório está em desenvolvimento e integra o Trabalho de Conclusão de Curso.
+Versão final do código e dos resultados do Trabalho de Conclusão de Curso II. O texto do trabalho está em https://github.com/pedroooheg/video-frame-interpolation.
 
-A implementação e os experimentos podem sofrer alterações durante o desenvolvimento do projeto. Os resultados apresentados devem ser interpretados considerando as condições experimentais e configurações de hardware e software utilizadas.
+Os resultados devem ser interpretados considerando as condições experimentais e as configurações de hardware e software descritas acima.
 
 ---

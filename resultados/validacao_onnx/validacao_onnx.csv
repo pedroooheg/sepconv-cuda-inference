@@ -1,0 +1,8 @@
+altura,largura,erro_abs_max,maior_valor_filtros,erro_relativo,situacao
+256,448,1.709e-03,3.247e+03,5.264e-07,ok
+540,960,1.013e-02,3.566e+03,2.841e-06,ok
+720,1280,7.446e-03,4.132e+03,1.802e-06,ok
+1080,1920,7.812e-03,4.292e+03,1.820e-06,ok
+1088,1920,9.521e-03,4.344e+03,2.192e-06,ok
+1440,2560,8.423e-03,4.676e+03,1.801e-06,ok
+2160,3840,,,,"falhou no PyTorch: CUDA out of memory. Tried to allocate 1.98 GiB. GPU 0 has a total capacity of 8.00 GiB of which 0 bytes is free. Of the allocated memory 6.05 GiB is allocated by PyTorch, and 1.32 GiB is reserved by P"

@@ -23,6 +23,10 @@ desktop.ini
 # Material pessoal de estudo para as bancas (nao faz parte do projeto)
 estudo/
 
+# Video comparativo para a apresentacao (nao faz parte do projeto)
+resultados/video_banca/
+implementacao/utilitarios_video/gerar_video_comparativo.py
+
 # Conjuntos de avaliacao baixados e quadros sintetizados a partir deles
 dados/vimeo90k/
 resultados/conjuntos/*/saidas/

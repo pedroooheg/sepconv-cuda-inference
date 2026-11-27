@@ -1,0 +1,32 @@
+# Dependencias Python dos scripts de implementacao/ (exportacao ONNX,
+# baseline, avaliacao, estudos e figuras), com as versoes usadas nos
+# experimentos do TCC. Python 3.10.11, Windows 11, GPU com CUDA.
+#
+# Instalacao, a partir da raiz do repositorio:
+#   python -m venv venv
+#   venv\Scripts\python.exe -m pip install -r implementacao\requirements.txt
+#
+# O motor C++ nao usa estes pacotes; suas dependencias (CUDA Toolkit 13.3,
+# ONNX Runtime 1.23.2 para C++, OpenCV 4.13) estao descritas no README.
+
+--extra-index-url https://download.pytorch.org/whl/cu128
+
+# Rede original e baseline (original/run.py e original/sepconv.py)
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+cupy-cuda13x==14.1.1
+
+# Exportacao, validacao e conversao do modelo ONNX
+onnx==1.22.0
+onnxscript==0.7.1
+onnxruntime-gpu==1.23.2
+onnxconverter-common==1.16.0
+
+# Video, metricas, medicao de VRAM e graficos
+numpy==2.2.6
+opencv-python==4.13.0.92
+scikit-image==0.25.2
+scipy==1.15.3
+matplotlib==3.10.9
+nvidia-ml-py==13.615.71
+pyarrow==25.0.1
